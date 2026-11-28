@@ -92,6 +92,7 @@ class CaptureService : Service() {
     private fun applyLive(c: FgConfig) {
         if (projection == null) return
         if (c.pipelineKey() != engineKey) { rebuild(); return }
+        RootBoost.apply(this, c)
         engine?.apply {
             multiplier = c.multiplier
             latency = c.latency
@@ -167,8 +168,8 @@ class CaptureService : Service() {
     }
 
     private val engineListener = object : FrameGenEngine.Listener {
-        override fun onStats(srcFps: Float, outFps: Float, workMs: Float) = main.post {
-            val s = Status.state.value.copy(srcFps = srcFps, outFps = outFps, workMs = workMs)
+        override fun onStats(srcFps: Float, outFps: Float, workMs: Float, displayHz: Float) = main.post {
+            val s = Status.state.value.copy(srcFps = srcFps, outFps = outFps, workMs = workMs, displayHz = displayHz)
             Status.state.value = s
             OverlayService.instance?.updateStatus(s)
         }.let { }
@@ -186,6 +187,7 @@ class CaptureService : Service() {
 
     private fun stopAll() {
         isRunning = false
+        RootBoost.restore()
         scope.coroutineContext[Job]?.children?.forEach { it.cancel() }
         OverlayService.instance?.hideAll()
         display?.release(); display = null

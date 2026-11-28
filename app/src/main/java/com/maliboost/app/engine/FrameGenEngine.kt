@@ -48,7 +48,7 @@ class FrameGenEngine(
 ) : SurfaceTexture.OnFrameAvailableListener, Choreographer.FrameCallback {
 
     interface Listener {
-        fun onStats(srcFps: Float, outFps: Float, workMs: Float)
+        fun onStats(srcFps: Float, outFps: Float, workMs: Float, displayHz: Float)
         fun onError(message: String)
     }
 
@@ -57,7 +57,10 @@ class FrameGenEngine(
     @Volatile var latency = Latency.BALANCED
     @Volatile var active = true
 
-    private val vsyncNs = (1e9 / refreshHz.coerceIn(30f, 165f)).toLong()
+    // Measured from Choreographer, not assumed: the system can switch the
+    // panel between 30/60/90/120 Hz while a game runs.
+    private var vsyncNs = (1e9 / refreshHz.coerceIn(30f, 165f)).toLong()
+    private var lastVsync = 0L
 
     private val captureT = HandlerThread("MB-capture", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val workerT = HandlerThread("MB-worker", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
@@ -379,6 +382,11 @@ class FrameGenEngine(
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         Choreographer.getInstance().postFrameCallback(this)
+        if (lastVsync != 0L) {
+            val d = frameTimeNanos - lastVsync
+            if (d in 4_000_000L..40_000_000L) vsyncNs = (vsyncNs * 0.9 + d * 0.1).toLong()
+        }
+        lastVsync = frameTimeNanos
         reportStats(frameTimeNanos)
         if (eglPresent.window == android.opengl.EGL14.EGL_NO_SURFACE || !active) return
 
@@ -476,7 +484,7 @@ class FrameGenEngine(
         val out = outCount * 1e9f / dt
         outCount = 0
         statsT0 = now
-        listener.onStats(src, out, (workNs / 1e6).toFloat())
+        listener.onStats(src, out, (workNs / 1e6).toFloat(), (1e9 / vsyncNs).toFloat())
     }
 
     companion object {

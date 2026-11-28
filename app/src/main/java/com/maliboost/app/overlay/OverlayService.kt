@@ -5,7 +5,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.view.Gravity
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -23,6 +26,7 @@ import com.maliboost.app.FgConfig
 import com.maliboost.app.Latency
 import com.maliboost.app.Preset
 import com.maliboost.app.R
+import com.maliboost.app.RootBoost
 import com.maliboost.app.RunStatus
 import com.maliboost.app.Settings
 import com.maliboost.app.lsfg.Lsfg
@@ -86,7 +90,19 @@ class OverlayService : AccessibilityService() {
         sv.holder.setFixedSize(bufW, bufH)
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) {}
-            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = listener.onSurface(h, w, ht)
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {
+                // Vote for the panel's top refresh rate. Without this, Android
+                // may drop the screen to the game's 30 Hz and leave no vsyncs
+                // for the generated frames.
+                runCatching {
+                    h.surface.setFrameRate(
+                        RootBoost.maxRefresh(this@OverlayService).toFloat(),
+                        Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                        Surface.CHANGE_FRAME_RATE_ALWAYS,
+                    )
+                }
+                listener.onSurface(h, w, ht)
+            }
             override fun surfaceDestroyed(h: SurfaceHolder) = listener.onSurface(null, 0, 0)
         })
         frame.addView(sv, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -113,6 +129,7 @@ class OverlayService : AccessibilityService() {
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             fitInsetsTypes = 0
+            topRefreshModeId()?.let { preferredDisplayModeId = it }
         }
         wm.addView(frame, lp)
         output = frame
@@ -121,6 +138,14 @@ class OverlayService : AccessibilityService() {
         applyOutputVisibility()
         // keep bubble/panel above the output window
         bubble?.let { b -> bubbleLp?.let { wm.removeView(b); wm.addView(b, it) } }
+    }
+
+    private fun topRefreshModeId(): Int? {
+        val d = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val cur = d.mode
+        return d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate }?.modeId
     }
 
     private fun fitSurface() {
@@ -152,7 +177,7 @@ class OverlayService : AccessibilityService() {
     }
 
     fun updateStatus(s: RunStatus) {
-        val text = if (s.running) "%s  %.0f → %.0f fps".format(s.backend.label, s.srcFps, s.outFps) else ""
+        val text = if (s.running) "%s  %.0f → %.0f fps · %.0f Hz".format(s.backend.label, s.srcFps, s.outFps, s.displayHz) else ""
         fpsChip?.text = text
         fpsChip?.visibility = if (Settings.config.value.showFps && s.running) View.VISIBLE else View.GONE
         panelFps?.text = if (s.running)
@@ -347,6 +372,16 @@ class OverlayService : AccessibilityService() {
 
         col.addView(sectionTitle("Display"))
         col.addView(toggleRow("FPS counter", null, c.showFps) { on -> set { it.copy(showFps = on) } })
+
+        if (RootBoost.hasRoot == true) {
+            col.addView(sectionTitle("Root boosts"))
+            col.addView(toggleRow("Lock max refresh rate", "Keep the screen at ${RootBoost.maxRefresh(this)} Hz", c.rootMaxRefresh) { on ->
+                set { it.copy(rootMaxRefresh = on) }
+            })
+            col.addView(toggleRow("GPU max clock", "More headroom, more heat", c.rootGpuBoost) { on ->
+                set { it.copy(rootGpuBoost = on) }
+            })
+        }
 
         val buttons = LinearLayout(this).apply { setPadding(0, dp(16), 0, 0) }
         buttons.addView(pillButton("Hide menu", false) { closePanel() }, LinearLayout.LayoutParams(0, -2, 1f))

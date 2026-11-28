@@ -27,6 +27,10 @@ data class FgConfig(
     val latency: Latency = Latency.BALANCED,
     val showFps: Boolean = true,
     val showBubble: Boolean = true,
+    /** Root: pin the display at its highest refresh rate while running. */
+    val rootMaxRefresh: Boolean = false,
+    /** Root: lock the Mali GPU at its top clock while running. */
+    val rootGpuBoost: Boolean = false,
 ) {
     fun effectivePreset(): Preset = preset ?: Gpu.info?.autoPreset() ?: Preset.BALANCED
 
@@ -60,6 +64,8 @@ object Settings {
             latency = Latency.entries.firstOrNull { it.name == p.getString("latency", null) } ?: Latency.BALANCED,
             showFps = p.getBoolean("showFps", true),
             showBubble = p.getBoolean("showBubble", true),
+            rootMaxRefresh = p.getBoolean("rootMaxRefresh", false),
+            rootGpuBoost = p.getBoolean("rootGpuBoost", false),
         )
     }
 
@@ -77,6 +83,8 @@ object Settings {
             .putString("latency", c.latency.name)
             .putBoolean("showFps", c.showFps)
             .putBoolean("showBubble", c.showBubble)
+            .putBoolean("rootMaxRefresh", c.rootMaxRefresh)
+            .putBoolean("rootGpuBoost", c.rootGpuBoost)
             .apply()
     }
 }
@@ -87,6 +95,7 @@ data class RunStatus(
     val srcFps: Float = 0f,
     val outFps: Float = 0f,
     val workMs: Float = 0f,
+    val displayHz: Float = 0f,
     val backend: Backend = Backend.MALIBOOST,
     val capture: String = "",
     val error: String? = null,
