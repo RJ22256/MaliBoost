@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">MaliBoost</string>
+    <string name="overlay_service_label">MaliBoost overlay</string>
+    <string name="overlay_service_desc">Draws generated frames on top of the game. It reads no screen content or text and passes every touch through to the app below.</string>
+</resources>
