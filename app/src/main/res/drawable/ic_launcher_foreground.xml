@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+
+    <!-- chip pins -->
+    <path android:strokeColor="#5532D4FF" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M45,31v-4 M54,31v-4 M63,31v-4 M45,81v-4 M54,81v-4 M63,81v-4 M31,45h-4 M31,54h-4 M31,63h-4 M81,45h-4 M81,54h-4 M81,63h-4"/>
+    <!-- chip body -->
+    <path android:fillColor="#14183A"
+        android:pathData="M40,31h28a9,9 0 0 1 9,9v28a9,9 0 0 1 -9,9h-28a9,9 0 0 1 -9,-9v-28a9,9 0 0 1 9,-9z"/>
+    <path android:strokeWidth="2.4"
+        android:pathData="M40,31h28a9,9 0 0 1 9,9v28a9,9 0 0 1 -9,9h-28a9,9 0 0 1 -9,-9v-28a9,9 0 0 1 9,-9z">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="31" android:startY="31" android:endX="77" android:endY="77"
+                android:startColor="#7C5CFF" android:endColor="#32D4FF"/>
+        </aapt:attr>
+    </path>
+    <!-- bolt -->
+    <path android:pathData="M58.5,37 L43,57.5 L52.5,57.5 L49.5,71 L65,50.5 L55.5,50.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="43" android:startY="37" android:endX="65" android:endY="71"
+                android:startColor="#B9A8FF" android:endColor="#32D4FF"/>
+        </aapt:attr>
+    </path>
+</vector>

@@ -14,18 +14,35 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
+import android.view.Display
 import android.view.WindowManager
 import android.widget.Toast
+import com.maliboost.app.engine.FrameGenEngine
+import com.maliboost.app.lsfg.Lsfg
+import com.maliboost.app.overlay.OverlayService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 class CaptureService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var engine: FrameGenEngine? = null
-    private var preset = Preset.BALANCED
+    private var engineKey: List<Any>? = null
+    private var contentW = 0
+    private var contentH = 0
     private var dpi = 420
+    private var refreshHz = 60f
+    private var resizeJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,93 +51,183 @@ class CaptureService : Service() {
         if (intent?.action != ACTION_START || projection != null) return START_NOT_STICKY
 
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        Settings.init(this)
+        Gpu.ensure()
 
         val overlay = OverlayService.instance
         if (overlay == null) {
             Toast.makeText(this, "Turn on the MaliBoost overlay in Accessibility first", Toast.LENGTH_LONG).show()
             stopAll(); return START_NOT_STICKY
         }
-
         val code = intent.getIntExtra(EXTRA_CODE, 0)
-        val data = intent.getParcelableExtra(EXTRA_DATA, Intent::class.java) ?: run { stopAll(); return START_NOT_STICKY }
-        preset = Preset.entries[intent.getIntExtra(EXTRA_PRESET, Preset.BALANCED.ordinal)]
-        val maxFps = intent.getIntExtra(EXTRA_MAX_FPS, 0)
-        val showFps = intent.getBooleanExtra(EXTRA_SHOW_FPS, true)
+        val data = intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+            ?: run { stopAll(); return START_NOT_STICKY }
 
-        val mpm = getSystemService(MediaProjectionManager::class.java)
-        val proj = mpm.getMediaProjection(code, data)
+        val proj = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
         projection = proj
         proj.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() = stopAll()
             override fun onCapturedContentResize(width: Int, height: Int) {
-                val (w, h) = scaled(width, height)
-                display?.resize(w, h, dpi)
-                engine?.resizeCapture(w, h)
+                if (width == contentW && height == contentH) return
+                contentW = width; contentH = height
+                resizeJob?.cancel()
+                resizeJob = scope.launch { delay(150); rebuild() }   // rotations fire several resizes
             }
             override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
-                OverlayService.instance?.setVisible(isVisible)
+                OverlayService.instance?.setContentVisible(isVisible)
             }
         }, main)
 
         val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        contentW = bounds.width(); contentH = bounds.height()
         dpi = resources.displayMetrics.densityDpi
-        val (w, h) = scaled(bounds.width(), bounds.height())
+        refreshHz = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
 
-        val eng = FrameGenEngine(preset, maxFps) { s, o -> OverlayService.instance?.updateFps(s, o) }
-        engine = eng
-        val input = eng.start(w, h)
-        display = proj.createVirtualDisplay(
-            "MaliBoost", w, h, dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, main
-        )
-        overlay.showOverlay(showFps) { holder, ow, oh ->
-            eng.setOutput(holder?.surface, ow, oh)
-        }
-        isRunning = true
+        rebuild()
+        scope.launch { Settings.config.collect { applyLive(it) } }
         return START_NOT_STICKY
     }
 
-    private fun scaled(w: Int, h: Int): Pair<Int, Int> {
-        fun even(v: Float) = max(16, (v.toInt() / 2) * 2)
-        return even(w * preset.captureScale) to even(h * preset.captureScale)
+    /** Settings that don't need a new pipeline are pushed straight into the engine. */
+    private fun applyLive(c: FgConfig) {
+        if (projection == null) return
+        if (c.pipelineKey() != engineKey) { rebuild(); return }
+        engine?.apply {
+            multiplier = c.multiplier
+            latency = c.latency
+            active = c.enabled
+        }
+        OverlayService.instance?.apply {
+            applyOutputVisibility()
+            showBubble(c.showBubble)
+        }
     }
+
+    private fun captureSize(preset: Preset): Pair<Int, Int> {
+        fun even(v: Float) = max(16, (v.toInt() / 2) * 2)
+        return even(contentW * preset.captureScale) to even(contentH * preset.captureScale)
+    }
+
+    private fun rebuild() {
+        val proj = projection ?: return
+        val overlay = OverlayService.instance ?: return stopAll()
+        var c = Settings.config.value
+        if (c.backend == Backend.LSFG && !(Lsfg.available && Lsfg.isImported(this))) {
+            Settings.update(this) { it.copy(backend = Backend.MALIBOOST) }
+            c = Settings.config.value
+        }
+
+        engine?.let { old ->
+            display?.surface = null
+            old.release()
+        }
+        engine = null
+
+        val preset = c.effectivePreset()
+        val (w, h) = captureSize(preset)
+        val eng = FrameGenEngine(
+            capW = w, capH = h, preset = preset, backend = c.backend,
+            lsfgMultiplier = c.lsfgMultiplier(), lsfgFlowScale = c.flowScale,
+            lsfgPerformance = c.lsfgPerformance, lsfgShaderDir = Lsfg.shaderDir(this).absolutePath,
+            refreshHz = refreshHz, listener = engineListener,
+        )
+        val surface = try {
+            eng.start()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Engine start failed", t)
+            runCatching { eng.release() }
+            if (c.backend == Backend.LSFG) {
+                toast("Lossless engine couldn't start on this GPU: ${t.message}. Using MaliBoost.")
+                Settings.update(this) { it.copy(backend = Backend.MALIBOOST) }
+                return rebuild()
+            }
+            toast("Frame generation couldn't start: ${t.message}")
+            return stopAll()
+        }
+        eng.multiplier = c.multiplier
+        eng.latency = c.latency
+        eng.active = c.enabled
+        engine = eng
+        engineKey = c.pipelineKey()
+
+        val vd = display
+        if (vd == null) {
+            display = proj.createVirtualDisplay(
+                "MaliBoost", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, main
+            )
+        } else {
+            vd.resize(w, h, dpi)
+            vd.surface = surface
+        }
+        overlay.showOutput(w, h) { holder, ow, oh -> eng.setOutput(holder?.surface, ow, oh) }
+        overlay.showBubble(c.showBubble)
+        Status.state.value = RunStatus(running = true, backend = c.backend, capture = "${w}×$h")
+        overlay.updateStatus(Status.state.value)
+        isRunning = true
+    }
+
+    private val engineListener = object : FrameGenEngine.Listener {
+        override fun onStats(srcFps: Float, outFps: Float, workMs: Float) = main.post {
+            val s = Status.state.value.copy(srcFps = srcFps, outFps = outFps, workMs = workMs)
+            Status.state.value = s
+            OverlayService.instance?.updateStatus(s)
+        }.let { }
+
+        override fun onError(message: String) = main.post {
+            Log.e(TAG, "Engine error: $message")
+            if (engine?.backend == Backend.LSFG) {
+                toast("Lossless engine error: $message. Switched to MaliBoost.")
+                Settings.update(this@CaptureService) { it.copy(backend = Backend.MALIBOOST) }
+            }
+        }.let { }
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private fun stopAll() {
         isRunning = false
-        OverlayService.instance?.hideOverlay()
+        scope.coroutineContext[Job]?.children?.forEach { it.cancel() }
+        OverlayService.instance?.hideAll()
         display?.release(); display = null
         engine?.release(); engine = null
+        engineKey = null
         projection?.stop(); projection = null
+        Status.state.value = RunStatus()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    override fun onDestroy() { stopAll(); super.onDestroy() }
+    override fun onDestroy() {
+        if (projection != null) stopAll()
+        scope.cancel()
+        super.onDestroy()
+    }
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Frame generation", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(
-            this, 0, Intent(this, CaptureService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE
+            this, 0, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+        )
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("MaliBoost running")
-            .setContentText("Tap Stop to end frame generation")
+            .setSmallIcon(R.drawable.ic_bolt)
+            .setContentTitle("MaliBoost is running")
+            .setContentText("Tap the ⚡ bubble in-game for settings")
+            .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .setOngoing(true)
             .build()
     }
 
     companion object {
+        private const val TAG = "MaliBoost"
         const val ACTION_START = "com.maliboost.START"
         const val ACTION_STOP = "com.maliboost.STOP"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
-        const val EXTRA_PRESET = "preset"
-        const val EXTRA_MAX_FPS = "maxFps"
-        const val EXTRA_SHOW_FPS = "showFps"
         private const val CHANNEL = "fg"
         @Volatile var isRunning = false
     }

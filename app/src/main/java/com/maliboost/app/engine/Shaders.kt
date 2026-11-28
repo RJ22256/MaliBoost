@@ -1,4 +1,4 @@
-package com.maliboost.app
+package com.maliboost.app.engine
 
 /**
  * GLSL ES 3.00 shaders. Everything is a fragment shader on purpose: Mali's

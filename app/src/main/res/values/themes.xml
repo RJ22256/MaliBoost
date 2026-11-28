@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.MaliBoost" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#070A14</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

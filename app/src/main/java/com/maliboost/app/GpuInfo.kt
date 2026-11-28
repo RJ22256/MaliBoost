@@ -39,7 +39,7 @@ data class GpuInfo(
         fun query(): GpuInfo {
             val dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             EGL14.eglInitialize(dpy, IntArray(2), 0, IntArray(2), 1)
-            val cfg = Egl.chooseConfig(dpy)
+            val cfg = com.maliboost.app.engine.EglCore.chooseConfig(dpy)
             val ctx = EGL14.eglCreateContext(
                 dpy, cfg, EGL14.EGL_NO_CONTEXT,
                 intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0

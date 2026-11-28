@@ -15,11 +15,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Install NDK (only when the Lossless engine sources are present)
+        run: |
+          if [ -d third_party/lsfg-vk-android/framegen ]; then
+            SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n1)"
+            yes | "$SDKM" --licenses >/dev/null || true
+            "$SDKM" --install "ndk;27.3.13750724" "cmake;3.22.1" >/dev/null
+          else
+            echo "Lossless engine sources not present – building without it."
+          fi
 
       - uses: gradle/actions/setup-gradle@v4
         with:
