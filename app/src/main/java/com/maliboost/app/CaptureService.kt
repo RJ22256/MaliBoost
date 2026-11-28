@@ -92,7 +92,7 @@ class CaptureService : Service() {
     private fun applyLive(c: FgConfig) {
         if (projection == null) return
         if (c.pipelineKey() != engineKey) { rebuild(); return }
-        RootBoost.apply(this, c)
+        RootBoost.apply(this, c, OverlayService.instance?.gamePackage)
         engine?.apply {
             multiplier = c.multiplier
             latency = c.latency

@@ -27,6 +27,7 @@ import com.maliboost.app.Latency
 import com.maliboost.app.Preset
 import com.maliboost.app.R
 import com.maliboost.app.RootBoost
+import com.maliboost.app.Shell
 import com.maliboost.app.RunStatus
 import com.maliboost.app.Settings
 import com.maliboost.app.lsfg.Lsfg
@@ -69,7 +70,19 @@ class OverlayService : AccessibilityService() {
     private var contentVisible = true
 
     override fun onServiceConnected() { instance = this }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    /** Foreground app while frame gen runs (used by the game-mode tweak). */
+    @Volatile var gamePackage: String? = null
+        private set
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui" || pkg.contains("launcher")) return
+        if (pkg != gamePackage) {
+            gamePackage = pkg
+            if (CaptureService.isRunning) RootBoost.apply(this, Settings.config.value, pkg)
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -373,12 +386,15 @@ class OverlayService : AccessibilityService() {
         col.addView(sectionTitle("Display"))
         col.addView(toggleRow("FPS counter", null, c.showFps) { on -> set { it.copy(showFps = on) } })
 
-        if (RootBoost.hasRoot == true) {
-            col.addView(sectionTitle("Root boosts"))
+        if (Shell.available) {
+            col.addView(sectionTitle("Boosts · ${Shell.mode.label}"))
             col.addView(toggleRow("Lock max refresh rate", "Keep the screen at ${RootBoost.maxRefresh(this)} Hz", c.rootMaxRefresh) { on ->
                 set { it.copy(rootMaxRefresh = on) }
             })
-            col.addView(toggleRow("GPU max clock", "More headroom, more heat", c.rootGpuBoost) { on ->
+            col.addView(toggleRow("Remove Android FPS throttling", gamePackage ?: "Game Mode limits for this game", c.gameUnthrottle) { on ->
+                set { it.copy(gameUnthrottle = on) }
+            })
+            if (Shell.canTuneGpu) col.addView(toggleRow("GPU max clock", "More headroom, more heat", c.rootGpuBoost) { on ->
                 set { it.copy(rootGpuBoost = on) }
             })
         }

@@ -93,7 +93,8 @@ private fun HomeScreen() {
     var importing by remember { mutableStateOf(false) }
     var importMsg by remember { mutableStateOf<String?>(null) }
     var vulkan by remember { mutableStateOf<Lsfg.VulkanInfo?>(null) }
-    var rootState by remember { mutableStateOf(RootBoost.hasRoot) }
+    var shellMode by remember { mutableStateOf(Shell.mode) }
+    var shellMsg by remember { mutableStateOf<String?>(null) }
 
     // Refresh permission state whenever we come back to the app.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -103,6 +104,8 @@ private fun HomeScreen() {
                 overlayOn = OverlayService.instance != null
                 notifOn = ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 lsfgImported = Lsfg.isImported(ctx)
+                if (shellMode == Shell.Mode.NONE && Shell.shizukuGranted())
+                    shellMode = withContext(Dispatchers.IO) { Shell.detect(false) }
                 delay(1000)
             }
         }
@@ -329,29 +332,47 @@ private fun HomeScreen() {
             }
         }
 
-        // ---------------------------------------------------------------- root
+        // ---------------------------------------------------------------- boosts
         Card {
-            Text("Root boosts", color = Mb.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("System boosts", color = Mb.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Root can't remove a cap that's built into a game. MaliBoost's generated frames are how you go above it. " +
-                    "These tweaks stop Android from getting in the way: the screen stays at full refresh rate " +
-                    "and the GPU stays at full clock while frame gen runs. Everything is restored when you stop.",
+                "Uses Shizuku (no root needed) or root. These stop Android from limiting frame gen. " +
+                    "They can't remove a cap that's built into a game. Everything is restored when you stop.",
                 color = Mb.Muted, fontSize = 12.sp,
             )
             Spacer(Modifier.height(10.dp))
-            when (rootState) {
-                null -> OutlineButton("Check for root") {
-                    scope.launch { rootState = withContext(Dispatchers.IO) { RootBoost.check() } }
-                }
-                false -> Text("Root not available on this phone.", color = Mb.Warn, fontSize = 13.sp)
-                true -> {
-                    ToggleRow("Lock max refresh rate", "Keep the screen at ${RootBoost.maxRefresh(ctx)} Hz", config.rootMaxRefresh) { on ->
-                        Settings.update(ctx) { it.copy(rootMaxRefresh = on) }
+            if (shellMode == Shell.Mode.NONE) {
+                Row {
+                    OutlineButton("Use Shizuku") {
+                        if (!Shell.shizukuRunning()) {
+                            shellMsg = "Start Shizuku first (Shizuku app → Start), then tap again."
+                            ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                                ?.let { ctx.startActivity(it) }
+                                ?: run { shellMsg = "Shizuku isn't installed. Get it from GitHub or Google Play." }
+                        } else if (!Shell.shizukuGranted()) {
+                            Shell.requestShizuku()
+                        } else scope.launch { shellMode = withContext(Dispatchers.IO) { Shell.detect(false) } }
                     }
-                    ToggleRow("GPU max clock", "Pins the Mali GPU at its top frequency. Runs warmer.", config.rootGpuBoost) { on ->
-                        Settings.update(ctx) { it.copy(rootGpuBoost = on) }
+                    Spacer(Modifier.width(10.dp))
+                    OutlineButton("Use root") {
+                        scope.launch {
+                            shellMode = withContext(Dispatchers.IO) { Shell.detect(true) }
+                            if (shellMode == Shell.Mode.NONE) shellMsg = "Root not available on this phone."
+                        }
                     }
                 }
+                shellMsg?.let { Text(it, color = Mb.Warn, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+            } else {
+                Text("Connected via ${shellMode.label} ✓", color = Mb.Good, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                ToggleRow("Lock max refresh rate", "Keep the screen at ${RootBoost.maxRefresh(ctx)} Hz", config.rootMaxRefresh) { on ->
+                    Settings.update(ctx) { it.copy(rootMaxRefresh = on) }
+                }
+                ToggleRow("Remove Android FPS throttling", "Clears Game Mode FPS limits and requests performance mode for the game", config.gameUnthrottle) { on ->
+                    Settings.update(ctx) { it.copy(gameUnthrottle = on) }
+                }
+                if (Shell.canTuneGpu) ToggleRow("GPU max clock", "Pins the Mali GPU at its top frequency. Runs warmer.", config.rootGpuBoost) { on ->
+                    Settings.update(ctx) { it.copy(rootGpuBoost = on) }
+                } else Text("GPU max clock needs root, or Shizuku started with root.", color = Mb.Muted, fontSize = 11.sp)
             }
         }
 

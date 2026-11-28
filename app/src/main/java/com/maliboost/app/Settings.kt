@@ -31,6 +31,8 @@ data class FgConfig(
     val rootMaxRefresh: Boolean = false,
     /** Root: lock the Mali GPU at its top clock while running. */
     val rootGpuBoost: Boolean = false,
+    /** Shizuku/root: clear Android Game Mode FPS throttling for the game. */
+    val gameUnthrottle: Boolean = false,
 ) {
     fun effectivePreset(): Preset = preset ?: Gpu.info?.autoPreset() ?: Preset.BALANCED
 
@@ -66,6 +68,7 @@ object Settings {
             showBubble = p.getBoolean("showBubble", true),
             rootMaxRefresh = p.getBoolean("rootMaxRefresh", false),
             rootGpuBoost = p.getBoolean("rootGpuBoost", false),
+            gameUnthrottle = p.getBoolean("gameUnthrottle", false),
         )
     }
 
@@ -85,6 +88,7 @@ object Settings {
             .putBoolean("showBubble", c.showBubble)
             .putBoolean("rootMaxRefresh", c.rootMaxRefresh)
             .putBoolean("rootGpuBoost", c.rootGpuBoost)
+            .putBoolean("gameUnthrottle", c.gameUnthrottle)
             .apply()
     }
 }
