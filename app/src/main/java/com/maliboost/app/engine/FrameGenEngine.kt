@@ -14,7 +14,9 @@ import com.maliboost.app.Backend
 import com.maliboost.app.Latency
 import com.maliboost.app.Preset
 import com.maliboost.app.lsfg.LsfgNative
+import com.maliboost.app.CrashLog
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
@@ -167,53 +169,87 @@ class FrameGenEngine(
         return inputSurface
     }
 
-    fun setOutput(surface: Surface?, w: Int, h: Int) = present.post {
-        if (!this::eglPresent.isInitialized) return@post
-        eglPresent.setWindow(if (surface != null && surface.isValid) surface else null)
-        winW = w; winH = h
-        lastKey = ""
+    /**
+     * Attach/detach the overlay surface. Waits (briefly) for the presenter, so
+     * that when SurfaceView's surfaceDestroyed returns we are no longer
+     * drawing into it. Never waits longer than 500 ms.
+     */
+    fun setOutput(surface: Surface?, w: Int, h: Int) {
+        runSync(present, 500) {
+            if (!this::eglPresent.isInitialized || !running) return@runSync
+            eglPresent.setWindow(if (surface != null && surface.isValid) surface else null)
+            winW = w; winH = h
+            lastKey = ""
+        }
     }
 
+    /** Tear everything down. Call off the main thread; every step is time-boxed. */
     fun release() {
         running = false
-        runSync(capture) {
-            runCatching { surfaceTexture.setOnFrameAvailableListener(null); surfaceTexture.release(); inputSurface.release() }
-        }
-        runSync(present) {
-            Choreographer.getInstance().removeFrameCallback(this)
-            eglPresent.release()
-        }
-        runSync(worker) {
-            if (backend == Backend.LSFG) runCatching { LsfgNative.destroy() }
-            lsfgIn.forEach { it.release() }
-            lsfgOut.forEach { it.release() }
-            scratch.forEach { it?.release() }
-            for (s in slots) { s.luma.forEach { it.release() }; s.motion?.release(); s.gen.forEach { it.release() } }
-            eglWorker.release()
-        }
-        runSync(capture) {
-            for (s in slots) {
-                s.color.release()
-                if (s.copyFence != 0L) GLES30.glDeleteSync(s.copyFence)
-                if (s.readyFence != 0L) GLES30.glDeleteSync(s.readyFence)
+        runCatching {
+            runSync(capture) {
+                runCatching { surfaceTexture.setOnFrameAvailableListener(null); surfaceTexture.release(); inputSurface.release() }
             }
-            eglCapture.release()
+        }
+        runCatching {
+            runSync(present) {
+                Choreographer.getInstance().removeFrameCallback(this)
+                if (this::eglPresent.isInitialized) eglPresent.release()
+            }
+        }
+        runCatching {
+            runSync(worker, 5000) {
+                if (backend == Backend.LSFG) runCatching { LsfgNative.destroy() }
+                lsfgIn.forEach { it.release() }
+                lsfgOut.forEach { it.release() }
+                scratch.forEach { it?.release() }
+                for (s in slots) { s.luma.forEach { it.release() }; s.motion?.release(); s.gen.forEach { it.release() } }
+                if (this::eglWorker.isInitialized) eglWorker.release()
+            }
+        }
+        runCatching {
+            runSync(capture) {
+                for (s in slots) {
+                    runCatching { s.color.release() }
+                    if (s.copyFence != 0L) GLES30.glDeleteSync(s.copyFence)
+                    if (s.readyFence != 0L) GLES30.glDeleteSync(s.readyFence)
+                }
+                if (this::eglCapture.isInitialized) eglCapture.release()
+            }
         }
         captureT.quitSafely(); workerT.quitSafely(); presentT.quitSafely()
     }
 
-    private fun runSync(h: Handler, block: () -> Unit) {
+    private fun runSync(h: Handler, timeoutMs: Long = 3000, block: () -> Unit) {
         val latch = CountDownLatch(1)
         var err: Throwable? = null
-        h.post { try { block() } catch (t: Throwable) { err = t } finally { latch.countDown() } }
-        latch.await()
+        if (!h.post { try { block() } catch (t: Throwable) { err = t } finally { latch.countDown() } }) return
+        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "Pipeline thread ${h.looper.thread.name} didn't answer in $timeoutMs ms")
+            return
+        }
         err?.let { throw it }
     }
+
+    /** Errors on pipeline threads are logged and reported, never fatal. */
+    private inline fun guard(where: String, block: () -> Unit) {
+        try { block() } catch (t: Throwable) {
+            Log.e(TAG, "Error in $where", t)
+            if (!reportedError) {
+                reportedError = true
+                CrashLog.record(t, fatal = false, where = where)
+                listener.onError("$where: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }
+    }
+    @Volatile private var reportedError = false
 
     // =====================================================================
     // capture thread
 
-    override fun onFrameAvailable(st: SurfaceTexture) {
+    override fun onFrameAvailable(st: SurfaceTexture) = guard("capture") { onFrame() }
+
+    private fun onFrame() {
         if (!running) return
         surfaceTexture.updateTexImage()         // always latch: frees the buffer for SurfaceFlinger
         if (!active) return
@@ -253,7 +289,7 @@ class FrameGenEngine(
         }
         lastArrival = ts
         srcCount.incrementAndGet()
-        worker.post { process(s, seq) }
+        worker.post { guard("worker") { process(s, seq) } }
     }
 
     // =====================================================================
@@ -382,6 +418,10 @@ class FrameGenEngine(
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         Choreographer.getInstance().postFrameCallback(this)
+        guard("presenter") { presentFrame(frameTimeNanos) }
+    }
+
+    private fun presentFrame(frameTimeNanos: Long) {
         if (lastVsync != 0L) {
             val d = frameTimeNanos - lastVsync
             if (d in 4_000_000L..40_000_000L) vsyncNs = (vsyncNs * 0.9 + d * 0.1).toLong()

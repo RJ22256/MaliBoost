@@ -44,8 +44,14 @@ class EglCore(shareWith: EglCore? = null) {
         }
         if (surface != null) {
             window = EGL14.eglCreateWindowSurface(dpy, cfg, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            if (window == EGL14.EGL_NO_SURFACE) throw RuntimeException("eglCreateWindowSurface failed: 0x" +
+                Integer.toHexString(EGL14.eglGetError()))
         }
         makeCurrent()
+        // We pace frames ourselves on Choreographer. Swap interval 0 means
+        // eglSwapBuffers never blocks waiting for the compositor, which is
+        // what used to freeze the pipeline when the overlay was hidden or resized.
+        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglSwapInterval(dpy, 0)
     }
 
     fun swap() = EGL14.eglSwapBuffers(dpy, window)

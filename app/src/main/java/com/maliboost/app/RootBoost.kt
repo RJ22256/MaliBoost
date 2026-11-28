@@ -15,7 +15,16 @@ import java.util.concurrent.Executors
  */
 object RootBoost {
     private const val TAG = "MaliBoostBoost"
-    private val io = Executors.newSingleThreadExecutor()
+    private val pool = Executors.newSingleThreadExecutor()
+    /** Shell work never crashes the app; failures land in the error log. */
+    private object io {
+        fun execute(block: () -> Unit) = pool.execute {
+            try { block() } catch (t: Throwable) {
+                Log.e(TAG, "Boost failed", t)
+                CrashLog.record(t, fatal = false, where = "system boosts (${Shell.mode.label})")
+            }
+        }
+    }
 
     private var refreshApplied = false
     private var savedMin: String? = null

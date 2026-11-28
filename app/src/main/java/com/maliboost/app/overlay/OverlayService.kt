@@ -183,6 +183,8 @@ class OverlayService : AccessibilityService() {
         bubble?.visibility = if (contentVisible || panel != null) View.VISIBLE else View.GONE
     }
 
+    fun removeOutputWindow() = removeOutput()
+
     private fun removeOutput() {
         output?.let { runCatching { wm.removeView(it) } }
         output = null; surfaceView = null; fpsChip = null

@@ -1,6 +1,8 @@
 package com.maliboost.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +98,7 @@ private fun HomeScreen() {
     var importMsg by remember { mutableStateOf<String?>(null) }
     var vulkan by remember { mutableStateOf<Lsfg.VulkanInfo?>(null) }
     var shellMode by remember { mutableStateOf(Shell.mode) }
+    var lastError by remember { mutableStateOf(CrashLog.read()) }
     var shellMsg by remember { mutableStateOf<String?>(null) }
 
     // Refresh permission state whenever we come back to the app.
@@ -104,6 +109,7 @@ private fun HomeScreen() {
                 overlayOn = OverlayService.instance != null
                 notifOn = ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 lsfgImported = Lsfg.isImported(ctx)
+                lastError = CrashLog.read()
                 if (shellMode == Shell.Mode.NONE && Shell.shizukuGranted())
                     shellMode = withContext(Dispatchers.IO) { Shell.detect(false) }
                 delay(1000)
@@ -192,6 +198,38 @@ private fun HomeScreen() {
                     },
                     color = Mb.Accent, fontSize = 12.sp,
                 )
+            }
+        }
+
+        // ---------------------------------------------------------------- last error
+        lastError?.let { err ->
+            Card {
+                Text("Something went wrong last time", color = Mb.Warn, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Screenshot or copy this and send it over. It shows exactly what failed.",
+                    color = Mb.Muted, fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                SelectionContainer {
+                    Text(
+                        err.take(1800), color = Mb.Text, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                        lineHeight = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Mb.Surface2)
+                            .padding(10.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    OutlineButton("Copy") {
+                        ctx.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("MaliBoost error", err))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    OutlineButton("Dismiss") { CrashLog.clear(); lastError = null }
+                }
             }
         }
 

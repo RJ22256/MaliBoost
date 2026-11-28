@@ -28,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import kotlin.math.max
 
 class CaptureService : Service() {
@@ -43,6 +44,7 @@ class CaptureService : Service() {
     private var dpi = 420
     private var refreshHz = 60f
     private var resizeJob: Job? = null
+    @Volatile private var generation = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,6 +94,7 @@ class CaptureService : Service() {
     private fun applyLive(c: FgConfig) {
         if (projection == null) return
         if (c.pipelineKey() != engineKey) { rebuild(); return }
+        if (engine == null) return      // a rebuild is in flight
         RootBoost.apply(this, c, OverlayService.instance?.gamePackage)
         engine?.apply {
             multiplier = c.multiplier
@@ -109,48 +112,70 @@ class CaptureService : Service() {
         return even(contentW * preset.captureScale) to even(contentH * preset.captureScale)
     }
 
+    /**
+     * (Re)builds the pipeline. Runs on [lifecycle], never on the main thread:
+     * tearing down GL threads can take a moment and must never freeze the UI
+     * (that froze v0.2-dev builds into "app isn't responding").
+     */
     private fun rebuild() {
-        val proj = projection ?: return
+        if (projection == null) return
         val overlay = OverlayService.instance ?: return stopAll()
         var c = Settings.config.value
         if (c.backend == Backend.LSFG && !(Lsfg.available && Lsfg.isImported(this))) {
             Settings.update(this) { it.copy(backend = Backend.MALIBOOST) }
             c = Settings.config.value
         }
-
-        engine?.let { old ->
-            display?.surface = null
-            old.release()
-        }
+        val gen = ++generation
+        val old = engine
         engine = null
+        engineKey = c.pipelineKey()
+        display?.surface = null
+        overlay.removeOutputWindow()     // surface goes away before the old presenter is released
 
         val preset = c.effectivePreset()
         val (w, h) = captureSize(preset)
-        val eng = FrameGenEngine(
-            capW = w, capH = h, preset = preset, backend = c.backend,
-            lsfgMultiplier = c.lsfgMultiplier(), lsfgFlowScale = c.flowScale,
-            lsfgPerformance = c.lsfgPerformance, lsfgShaderDir = Lsfg.shaderDir(this).absolutePath,
-            refreshHz = refreshHz, listener = engineListener,
-        )
-        val surface = try {
-            eng.start()
-        } catch (t: Throwable) {
-            Log.e(TAG, "Engine start failed", t)
-            runCatching { eng.release() }
-            if (c.backend == Backend.LSFG) {
-                toast("Lossless engine couldn't start on this GPU: ${t.message}. Using MaliBoost.")
-                Settings.update(this) { it.copy(backend = Backend.MALIBOOST) }
-                return rebuild()
+        val shaderDir = Lsfg.shaderDir(this).absolutePath
+        lifecycle.execute {
+            old?.let { runCatching { it.release() } }
+            if (gen != generation) return@execute
+            val eng = FrameGenEngine(
+                capW = w, capH = h, preset = preset, backend = c.backend,
+                lsfgMultiplier = c.lsfgMultiplier(), lsfgFlowScale = c.flowScale,
+                lsfgPerformance = c.lsfgPerformance, lsfgShaderDir = shaderDir,
+                refreshHz = refreshHz, listener = engineListener,
+            )
+            val surface = try {
+                eng.start()
+            } catch (t: Throwable) {
+                Log.e(TAG, "Engine start failed", t)
+                CrashLog.record(t, fatal = false, where = "engine start (${c.backend.label})")
+                runCatching { eng.release() }
+                main.post {
+                    if (c.backend == Backend.LSFG) {
+                        toast("Lossless engine couldn't start on this GPU: ${t.message}. Using MaliBoost.")
+                        Settings.update(this) { it.copy(backend = Backend.MALIBOOST) }   // triggers rebuild
+                    } else {
+                        toast("Frame generation couldn't start: ${t.message}")
+                        stopAll()
+                    }
+                }
+                return@execute
             }
-            toast("Frame generation couldn't start: ${t.message}")
-            return stopAll()
+            main.post { attach(gen, eng, surface, w, h, c) }
+        }
+    }
+
+    private fun attach(gen: Int, eng: FrameGenEngine, surface: android.view.Surface, w: Int, h: Int, c: FgConfig) {
+        val proj = projection
+        val overlay = OverlayService.instance
+        if (gen != generation || proj == null || overlay == null) {
+            lifecycle.execute { runCatching { eng.release() } }
+            return
         }
         eng.multiplier = c.multiplier
         eng.latency = c.latency
         eng.active = c.enabled
         engine = eng
-        engineKey = c.pipelineKey()
-
         val vd = display
         if (vd == null) {
             display = proj.createVirtualDisplay(
@@ -164,6 +189,7 @@ class CaptureService : Service() {
         overlay.showBubble(c.showBubble)
         Status.state.value = RunStatus(running = true, backend = c.backend, capture = "${w}×$h")
         overlay.updateStatus(Status.state.value)
+        RootBoost.apply(this, c, overlay.gamePackage)
         isRunning = true
     }
 
@@ -190,8 +216,10 @@ class CaptureService : Service() {
         RootBoost.restore()
         scope.coroutineContext[Job]?.children?.forEach { it.cancel() }
         OverlayService.instance?.hideAll()
+        generation++
         display?.release(); display = null
-        engine?.release(); engine = null
+        engine?.let { e -> lifecycle.execute { runCatching { e.release() } } }
+        engine = null
         engineKey = null
         projection?.stop(); projection = null
         Status.state.value = RunStatus()
@@ -232,5 +260,8 @@ class CaptureService : Service() {
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "fg"
         @Volatile var isRunning = false
+
+        /** Process-wide so it outlives any one service instance (never shut down). */
+        private val lifecycle = Executors.newSingleThreadExecutor { r -> Thread(r, "MB-lifecycle") }
     }
 }
