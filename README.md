@@ -1,124 +1,148 @@
-<div align="center">
+<p align="center">
+  <img src="docs/banner.png" alt="MaliBoost — system-wide frame generation for Arm Mali GPUs" width="100%">
+</p>
 
-# ⚡ MaliBoost
+<p align="center">
+  <a href="https://github.com/RJ22256/MaliBoost/releases/latest"><img src="https://img.shields.io/github/v/release/RJ22256/MaliBoost?include_prereleases&style=for-the-badge&label=Download&color=7C5CFF" alt="Download"></a>
+  <a href="https://github.com/RJ22256/MaliBoost/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/RJ22256/MaliBoost/build.yml?branch=main&style=for-the-badge&label=Build" alt="Build"></a>
+  <img src="https://img.shields.io/badge/Android-14%2B-32D4FF?style=for-the-badge&logo=android&logoColor=white" alt="Android 14+">
+  <img src="https://img.shields.io/badge/Root-not%20required-3DDC97?style=for-the-badge" alt="No root">
+</p>
 
-**System-wide frame generation for Android, built for Arm Mali GPUs.**
-
-Smoother gameplay in any game: no root, no game mods. Think *Lossless Scaling*, but on your phone.
-
-[![Build](https://github.com/RJ22256/MaliBoost/actions/workflows/build.yml/badge.svg)](https://github.com/RJ22256/MaliBoost/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/RJ22256/MaliBoost?include_prereleases&label=download&color=32D4FF)](https://github.com/RJ22256/MaliBoost/releases/latest)
-![Android 14+](https://img.shields.io/badge/Android-14%2B-3DDC84?logo=android&logoColor=white)
-![GPU](https://img.shields.io/badge/GPU-Mali%20%7C%20Immortalis-0091BD?logo=arm&logoColor=white)
-![Root](https://img.shields.io/badge/root-not%20needed-brightgreen)
-
-**[⬇ Download the latest APK](https://github.com/RJ22256/MaliBoost/releases/latest)**
-
-</div>
+<p align="center">
+  Smoother gameplay in any Android game on Dimensity, Exynos, Tensor and Helio phones.<br>
+  MaliBoost generates in-between frames on the GPU and shows them over the game, much like Lossless Scaling does on PC.
+</p>
 
 ---
 
-## Why?
+## Highlights
 
-Snapdragon phones get vendor frame generation. Mali phones don't: Dimensity, Exynos, Tensor and Helio devices get nothing. MaliBoost fills that gap with a frame generator written for how Mali GPUs actually work.
+| | |
+|---|---|
+| **Works with any game** | Captures the game's output, so the game doesn't need to support anything. No root, no mods. |
+| **2× · 3× · 4× · Max** | Choose a multiplier or fill your display's refresh rate. Pacing comes from real frame timestamps. |
+| **Built for Mali** | Fragment-only GLES 3.0 pipeline, fp16 maths, tile-friendly passes. Presets cover Midgard through Immortalis. |
+| **In-game menu** | A floating ⚡ button opens live settings while you play: multiplier, quality, latency, engine and FPS counter. |
+| **Lossless Scaling engine** *(optional)* | Import your own `Lossless.dll` to use LSFG instead of the built-in engine. |
+| **Touch-through overlay** | Your taps go straight to the game. |
 
-## Features
+## Getting started
 
-- 🎮 **Works with any game.** It captures the game's output, so the game needs no support.
-- ⚡ **Any ratio.** 30→60, 40→120, 45→90… The timing comes from frame timestamps, so there's no fixed 2× mode.
-- 🧠 **Mali-aware presets.** It detects your GPU generation (Midgard, Bifrost, Valhall or 5th Gen) and picks settings to match.
-- 👆 **Touch-through overlay.** Taps go straight to the game.
-- 🔋 **Idle-aware.** Nothing is redrawn when nothing has changed.
-- 📊 **FPS counter.** Shows game fps next to output fps.
+1. **Download** the latest `MaliBoost-x.y.z.apk` from [Releases](https://github.com/RJ22256/MaliBoost/releases/latest) and install it.
+2. **Enable the overlay.** Open MaliBoost and tap *Enable* next to *Game overlay*. Then turn on **MaliBoost overlay** in Accessibility.
+   <sub>If the switch is greyed out: *Settings → Apps → MaliBoost → ⋮ → Allow restricted settings*.</sub>
+3. **Start.** Tap **Start**, choose **"A single app"** and pick your game.
+4. **Tweak in-game.** Tap the ⚡ bubble to change settings live. Stop from the bubble menu or the notification.
+
+> [!TIP]
+> Cap the game at a steady **30–60 fps** so the GPU has headroom to generate frames. If the game's own fps drops, pick a lower **Quality** preset.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| **Multiplier** | Output frames per game frame. *Max* fills the display refresh rate. |
+| **Quality** | Capture resolution and motion detail. *Auto* picks a preset from your GPU. |
+| **Latency** | *Smooth* buffers a full game frame. *Low latency* waits less, at the cost of an occasional repeated frame. |
+| **Engine** | *MaliBoost* (built in) or *Lossless Scaling* (needs your `Lossless.dll`). |
+| **Flow scale / Performance** | LSFG only. Lower values are faster. |
+
+### Quality presets
+
+| Preset | Capture | Motion field | Typical GPUs |
+|---|---|---|---|
+| Performance | 50% | 1/8 | G52, G51, G31, Mali-T |
+| Balanced | 67% | 1/8 | G57, G68, G310, G72, G76 |
+| Quality | 75% | 1/4 | G77, G78, G610, G710 |
+| Ultra | 100% | 1/4 | G715, G720, G925 (Immortalis) |
+
+## Lossless Scaling engine (optional)
+
+MaliBoost can run **LSFG**, the frame generation from [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/), through [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android).
+
+- You need your own copy of Lossless Scaling. Copy `Lossless.dll` from its Steam folder to your phone, then use **Engine → Import Lossless.dll**.
+- MaliBoost converts the shaders on your phone, keeps only the converted shaders and deletes its copy of the DLL. Nothing is bundled or uploaded.
+- It needs Vulkan with AHardwareBuffer support. If LSFG can't start on your GPU, MaliBoost switches back to its own engine automatically.
+
+> [!NOTE]
+> The LSFG engine is compiled only when the `third_party/lsfg-vk-android` sources are present (see [Building](#building)). Release APKs say in the app whether they include it.
 
 ## How it works
 
 ```
-game ──► single-app capture ──► luma pyramid (½ → 1/16)
+game ─► single-app capture ─► [capture thread] copy into frame ring
                                      │
-               previous frame ───────┴─► coarse→fine block matching ─► median filter
-                                                                          │
-     every vsync: warp both real frames to the target time and blend ◄────┘
-                                │
-                     touch-through overlay
+                       [worker thread] luma pyramid → coarse-to-fine block matching → median
+                                     │            (or LSFG via Vulkan)
+                                     ▼
+              [presenter, every vsync] warp both real frames to the target time and blend
+                                     │
+                          touch-through overlay (hardware-scaled)
 ```
 
-1. Android 14's **single-app capture** records only the game, never MaliBoost's overlay.
-2. **Symmetric block matching** works out motion at the midpoint between two frames. It goes coarse to fine, so every generated pixel gets a vector and there are no holes.
-3. A **3×3 vector median** removes bad vectors without blurring edges.
-4. Both real frames are **warped and blended**. Where the two warps disagree (occlusion), the nearer frame is used instead, which avoids ghosting.
+<details>
+<summary><b>Technical details</b></summary>
 
-### Tuned for Mali
+- **Three threads, one EGL share group.** The capture thread only latches and copies, so it never blocks SurfaceFlinger. The worker builds motion data. The presenter runs on Choreographer vsync. GPU ordering uses GL fence syncs, with no CPU stalls.
+- **Symmetric block matching** solves for motion at the midpoint between two frames, so every generated pixel has a vector and there are no holes. A 3×3 vector median removes outliers. Where the two warped frames disagree (occlusion), the nearer real frame is used instead of a blend, which avoids ghosting.
+- **Mali-friendly.** `glInvalidateFramebuffer` before every pass stops the tiler reloading old contents. Textures use immutable storage so the driver can apply AFBC. Maths is `mediump`. There are no depth buffers and no CPU readbacks. The overlay buffer is capture-sized and scaled up by the display hardware for free.
+- **Single-app capture** (Android 14+) keeps the overlay out of the captured image.
 
-| Optimisation | Why it matters on Mali |
-|---|---|
-| Fragment shaders only (GLES 3.0) | Mali's strongest path, and it also runs on Bifrost and Midgard |
-| `mediump` / fp16 maths | fp16 runs at double rate on Mali |
-| `glInvalidateFramebuffer` every pass | The tile-based GPU never reloads old framebuffers, the biggest bandwidth saving |
-| Immutable textures (`glTexStorage2D`) | Lets the driver use AFBC compression |
-| No depth/stencil, no CPU readbacks | Zero wasted bandwidth and no pipeline stalls |
-
-### Presets
-
-| Preset | Capture res | Motion field | Typical GPUs |
-|---|---|---|---|
-| Performance | 50% | 1/8 | G52, G51, G31, T-series |
-| Balanced | 67% | 1/8 | G57, G68, G310, G72/76 |
-| Quality | 75% | 1/4 | G77, G78, G610, G710 |
-| Ultra | 100% | 1/4 | G715, G720, G925 (Immortalis) |
-
-## Install & use
-
-1. Download `MaliBoost-x.y.z.apk` from [Releases](https://github.com/RJ22256/MaliBoost/releases/latest) and install it. You'll need to allow installing from unknown sources.
-2. Open MaliBoost and tap **Turn on overlay**. Enable **MaliBoost overlay** in Accessibility.
-   > If Android says the setting is restricted, open *App info → ⋮ → Allow restricted settings* first.
-3. Tap **Start**. In the prompt, choose **"A single app"** and pick your game.
-4. **Cap the game itself at 30, 40 or 60 fps.** Generating frames needs GPU headroom.
-5. To stop, tap **Stop** in the notification.
+</details>
 
 ## Limitations
 
-- **Android 14 or newer only.** Single-app capture is what keeps the overlay out of the captured image.
-- **About one game frame of extra input lag.** Every interpolation-based frame generator has this, DLSS-FG and LSFG included.
-- **Warping artifacts** can appear in very fast motion and around HUD edges.
-- **Some games show black.** Games that block screen recording (FLAG_SECURE, some anti-cheat) can't be captured.
-- **Sideload only.** Google Play doesn't allow accessibility overlays for this use.
+- Android **14 or newer** only.
+- Adds about **one game frame of input lag**, like every interpolation-based frame generator.
+- Fast motion and HUD edges can show warping.
+- Games that block screen recording show up black.
+- Sideload only. Google Play doesn't allow accessibility overlays for this use.
 
-## Build from source
+## Troubleshooting
 
-You need JDK 17, the Android SDK and Gradle 8.9 (or open the project in Android Studio).
+<details>
+<summary><b>The game runs slower with MaliBoost on</b></summary>
+
+Pick a lower **Quality** preset in the ⚡ menu, and cap the game at 30 fps. Both the game and the frame generator share the GPU.
+</details>
+
+<details>
+<summary><b>Black screen</b></summary>
+
+The game blocks screen capture, or you chose "Entire screen". Restart and choose **A single app**.
+</details>
+
+<details>
+<summary><b>Accessibility switch is greyed out</b></summary>
+
+Android restricts sideloaded apps. Open *App info → ⋮ → Allow restricted settings*, then enable the overlay again.
+</details>
+
+## Building
+
+You need JDK 17, the Android SDK and Gradle 8.9 (or Android Studio).
 
 ```bash
 gradle assembleRelease
-# → app/build/outputs/apk/release/app-release.apk
 ```
 
-Every push is built by GitHub Actions. Pushing a `v*` tag publishes a release.
+To include the optional LSFG engine, put [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android) (MIT) and its submodules in `third_party/lsfg-vk-android`, and install NDK `27.3.13750724` and CMake `3.22.1`. Gradle picks it up automatically.
 
-### Release signing
+<details>
+<summary><b>Release signing</b></summary>
 
-Without the secrets below, CI signs builds with a throwaway debug key, and updates may then need an uninstall first. To sign every release with your own key, run:
+CI signs with a debug key unless these Actions secrets are set: `KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
 
 ```bash
 keytool -genkeypair -v -keystore release.jks -alias maliboost -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.jks   # copy the output
+base64 -w0 release.jks
 ```
+</details>
 
-Then add these under **Settings → Secrets and variables → Actions**:
-`KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` (`maliboost`), `SIGNING_KEY_PASSWORD`.
+## Credits
 
-## Project layout
+- [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk) by PancakeTAS and [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android) by GameNative (MIT): the LSFG Vulkan backend.
+- [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) by THS: the LSFG algorithm and shaders. MaliBoost isn't affiliated with Lossless Scaling.
 
-```
-app/src/main/java/com/maliboost/app/
-├── FrameGenEngine.kt   GL thread, frame ring, pacing, passes
-├── Shaders.kt          copy · luma pyramid · motion search · median · interpolation
-├── GpuInfo.kt          Mali detection & presets
-├── CaptureService.kt   MediaProjection foreground service
-├── OverlayService.kt   touch-through output overlay
-└── MainActivity.kt     settings UI
-```
-
-## Contributing
-
-Bug reports with your **phone model, GPU (shown in the app), game and Android version** help the most. PRs are welcome, especially tuning for specific Mali GPUs.
+<p align="center"><sub>Made for the Mali crowd ⚡</sub></p>
