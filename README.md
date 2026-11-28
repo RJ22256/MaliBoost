@@ -23,6 +23,7 @@
 | **Works with any game** | Captures the game's output, so the game doesn't need to support anything. No root, no mods. |
 | **2× · 3× · 4× · Max** | Choose a multiplier or fill your display's refresh rate. Pacing comes from real frame timestamps. |
 | **Built for Mali** | Fragment-only GLES 3.0 pipeline, fp16 maths, tile-friendly passes. Presets cover Midgard through Immortalis. |
+| **Root boosts** *(optional)* | Lock the screen at its max refresh rate and pin the GPU clock while you play. |
 | **In-game menu** | A floating ⚡ button opens live settings while you play: multiplier, quality, latency, engine and FPS counter. |
 | **Lossless Scaling engine** *(optional)* | Import your own `Lossless.dll` to use LSFG instead of the built-in engine. |
 | **Touch-through overlay** | Your taps go straight to the game. |
@@ -66,7 +67,7 @@ MaliBoost can run **LSFG**, the frame generation from [Lossless Scaling](https:/
 - It needs Vulkan with AHardwareBuffer support. If LSFG can't start on your GPU, MaliBoost switches back to its own engine automatically.
 
 > [!NOTE]
-> The LSFG engine is compiled only when the `third_party/lsfg-vk-android` sources are present (see [Building](#building)). Release APKs say in the app whether they include it.
+> LSFG needs Vulkan with AHardwareBuffer support and is experimental on Mali. Please report how it runs on your GPU.
 
 ## How it works
 
@@ -127,7 +128,7 @@ You need JDK 17, the Android SDK and Gradle 8.9 (or Android Studio).
 gradle assembleRelease
 ```
 
-To include the optional LSFG engine, put [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android) (MIT) and its submodules in `third_party/lsfg-vk-android`, and install NDK `27.3.13750724` and CMake `3.22.1`. Gradle picks it up automatically.
+Clone with `--recursive` to include the optional LSFG engine ([lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android), a submodule). It needs NDK `27.3.13750724` and CMake `3.22.1`. Without the submodule, the app builds without LSFG.
 
 <details>
 <summary><b>Release signing</b></summary>
